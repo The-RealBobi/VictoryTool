@@ -984,7 +984,31 @@ public sealed class ExportPlanner : IExportPlanner
         {
             try
             {
-                if (G4TxDocument.Read(File.ReadAllBytes(path)).TextureCount == 2)
+                var document = G4TxDocument.Read(File.ReadAllBytes(path));
+                if (document.TextureCount != 2 || document.TotalCount != 2)
+                    continue;
+
+                var first = document.Textures[0];
+                var second = document.Textures[1];
+                const int identifierLength = 9;
+                const string firstLayerSuffix = "_1_l00";
+                if (first.Name.Length != identifierLength + firstLayerSuffix.Length
+                    || !first.Name.EndsWith(firstLayerSuffix, StringComparison.Ordinal)
+                    || !first.Name.Take(identifierLength).All(char.IsAsciiLetterOrDigit)
+                    || second.Name != first.Name[..identifierLength] + "_2_l00"
+                    || first.PayloadKind != G4TexturePayloadKind.Dds || second.PayloadKind != G4TexturePayloadKind.Dds
+                    || first.Width == 0 || first.Height == 0
+                    || first.Width != second.Width || first.Height != second.Height)
+                    continue;
+
+                // The portrait builder writes one BC7 mip with a DX10 DDS header.
+                const int ddsDx10HeaderSize = 148;
+                const int bc7BlockSize = 16;
+                const int blockDimension = 4;
+                long blocksWide = (first.Width + blockDimension - 1) / blockDimension;
+                long blocksHigh = (first.Height + blockDimension - 1) / blockDimension;
+                long payloadSize = ddsDx10HeaderSize + bc7BlockSize * blocksWide * blocksHigh;
+                if (first.PayloadSize == payloadSize && second.PayloadSize == payloadSize)
                     return path;
             }
             catch (InvalidDataException)
@@ -992,7 +1016,7 @@ public sealed class ExportPlanner : IExportPlanner
                 // Ignore unrelated or damaged files and continue looking for a valid template.
             }
         }
-        throw new FileNotFoundException("A two-layer character portrait G4TX template could not be found in the dump.");
+        throw new FileNotFoundException("A compatible two-layer PC portrait G4TX template could not be found in the dump.");
     }
 
     private bool TryCreateCharacterCoreOperation(

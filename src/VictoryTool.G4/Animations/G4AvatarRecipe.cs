@@ -53,7 +53,8 @@ public sealed partial record G4AvatarRecipe(
                 || !ReferenceRotations.TryGetValue(name, out var reference))
                 throw new InvalidDataException($"Target Avatar role '{role}' has incomplete adaptation data.");
             ValidateQuaternion(reference);
-            if (!SegmentScales.TryGetValue(name, out var scale) || !float.IsFinite(scale) || scale <= 0)
+            if (!PreserveLocalTracks.Contains(name, StringComparer.Ordinal)
+                && (!SegmentScales.TryGetValue(name, out var scale) || !float.IsFinite(scale) || scale <= 0))
                 throw new InvalidDataException($"Target Avatar role '{role}' has an invalid segment proportion.");
         }
         if (TargetMapping.Values.Distinct(StringComparer.Ordinal).Count() != TargetMapping.Count)

@@ -132,6 +132,13 @@ public static class G4HumanoidAnimationExporter
             foreach (var index in rig.Order)
             {
                 var parent = rig.TargetParents[index];
+                if (rig.PreservedSources.TryGetValue(index, out var preservedIndex))
+                {
+                    var preservedLocal = sourceLocals[preservedIndex];
+                    desired[index] = parent >= 0 ? preservedLocal * desired[parent] : preservedLocal;
+                    continue;
+                }
+
                 var basis = parent >= 0 ? rig.TargetLocals[index] * desired[parent] : rig.TargetLocals[index];
                 if (rig.MappedSources.TryGetValue(index, out var sourceIndex))
                 {
