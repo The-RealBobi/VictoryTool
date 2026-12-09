@@ -78,30 +78,8 @@ if [[ "$rid" == osx-* ]]; then
     mv "$published_file" "$app_root/Contents/MacOS/VictoryTool"
     cp "$script_root/src/VictoryTool.Desktop/Assets/AppIcon.icns" \
         "$app_root/Contents/Resources/AppIcon.icns"
-    cat > "$app_root/Contents/Info.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleDisplayName</key>
-    <string>VictoryTool</string>
-    <key>CFBundleExecutable</key>
-    <string>VictoryTool</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon.icns</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.victorytool.desktop</string>
-    <key>CFBundleName</key>
-    <string>VictoryTool</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>$version</string>
-    <key>CFBundleVersion</key>
-    <string>$version</string>
-</dict>
-</plist>
-EOF
+    sed "s#<string>0\.0\.0</string>#<string>$version</string>#g" \
+        "$script_root/src/VictoryTool.Desktop/Assets/MacInfo.plist" > "$app_root/Contents/Info.plist"
     mkdir -p "$app_root/Contents/Resources/licenses"
     cp "$script_root"/licenses/*.txt "$app_root/Contents/Resources/licenses/"
     chmod +x "$app_root/Contents/MacOS/VictoryTool"

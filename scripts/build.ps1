@@ -96,30 +96,8 @@ if ($RuntimeIdentifier -like "osx-*") {
     New-Item -ItemType Directory -Force -Path $macOsRoot, $resourcesRoot | Out-Null
     Move-Item -Force $publishedFiles[0].FullName (Join-Path $macOsRoot "VictoryTool")
     Copy-Item (Join-Path $repositoryRoot "src\VictoryTool.Desktop\Assets\AppIcon.icns") (Join-Path $resourcesRoot "AppIcon.icns")
-    $plist = @"
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleDisplayName</key>
-    <string>VictoryTool</string>
-    <key>CFBundleExecutable</key>
-    <string>VictoryTool</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon.icns</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.victorytool.desktop</string>
-    <key>CFBundleName</key>
-    <string>VictoryTool</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>$version</string>
-    <key>CFBundleVersion</key>
-    <string>$version</string>
-</dict>
-</plist>
-"@
+    $plistTemplate = Join-Path $repositoryRoot "src\VictoryTool.Desktop\Assets\MacInfo.plist"
+    $plist = (Get-Content -LiteralPath $plistTemplate -Raw).Replace("<string>0.0.0</string>", "<string>$version</string>")
     Set-Content -Path (Join-Path $appRoot "Contents\Info.plist") -Value $plist -Encoding UTF8
     if ($IsMacOS) { & chmod +x (Join-Path $macOsRoot "VictoryTool") }
     Copy-Item -Path (Join-Path $repositoryRoot "licenses") -Destination (Join-Path $resourcesRoot "licenses") -Recurse

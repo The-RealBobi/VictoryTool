@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using VictoryTool.Application.Diagnostics;
 using VictoryTool.Desktop.ViewModels;
@@ -26,11 +28,33 @@ public sealed partial class App : Avalonia.Application
                 ["lifetime"] = nameof(IClassicDesktopStyleApplicationLifetime),
             });
             var viewModel = MainWindowViewModel.CreateDesktopDefault();
-            desktop.MainWindow = new MainWindow
+            var window = new MainWindow { DataContext = viewModel };
+            var fileActivation = new PackageFileActivation(viewModel, window.Activate);
+            desktop.MainWindow = window;
+            fileActivation.RequestOpen(desktop.Args?.FirstOrDefault(PackageFileActivation.IsPackagePath));
+
+            var lifetime = this.TryGetFeature<IActivatableLifetime>();
+            if (lifetime is not null) lifetime.Activated += OpenFile;
+            window.Opened += InitializeWindow;
+            window.Closed += (_, _) =>
             {
-                DataContext = viewModel,
+                if (lifetime is not null) lifetime.Activated -= OpenFile;
+                fileActivation.Dispose();
             };
-            _ = viewModel.InitializeAsync();
+
+            async void InitializeWindow(object? sender, EventArgs args)
+            {
+                window.Opened -= InitializeWindow;
+                _ = PackageFileAssociation.RegisterAsync();
+                await fileActivation.InitializeAsync();
+            }
+
+            void OpenFile(object? sender, ActivatedEventArgs args)
+            {
+                if (args is FileActivatedEventArgs files)
+                    fileActivation.RequestOpen(files.Files.Select(file => file.TryGetLocalPath())
+                        .FirstOrDefault(PackageFileActivation.IsPackagePath));
+            }
         }
 
         base.OnFrameworkInitializationCompleted();

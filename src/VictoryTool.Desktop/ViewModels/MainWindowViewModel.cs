@@ -2192,7 +2192,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         string valueField,
         string labelField)
     {
-        if (choice is null || ActiveDraft is null) return;
+        if (choice is null || ActiveDraft is null
+            || string.Equals(ActiveDraft.Fields.GetValueOrDefault(valueField), choice.Value, StringComparison.Ordinal))
+            return;
+
         UpdateActiveDraftField(valueField, choice.Value);
         UpdateActiveDraftField(labelField, choice.Label);
     }
