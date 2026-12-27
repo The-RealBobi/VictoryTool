@@ -63,7 +63,7 @@ public sealed partial class MainWindowViewModel
             "An enabled .vrchara package is invalid, unreadable, or incompatible: {0}", diagnostic.MessageArguments[0]),
         "export.id_assignment_failed" when diagnostic.MessageArguments.Count == 1 => Workflow(
             "Numeric character IDs could not be assigned: {0}", diagnostic.MessageArguments[0]),
-        "batch.empty" or "export.dump_required" => Workflow(diagnostic.Message),
+        "batch.empty" or "export.dump_required" or "export.delivery_table_ambiguous" => Workflow(diagnostic.Message),
         _ => diagnostic.Message,
     };
 

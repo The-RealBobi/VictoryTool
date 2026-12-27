@@ -159,6 +159,26 @@
     "zh_hans": "获取方式",
     "zh_hant": "取得方式"
   },
+  "Promotions": {
+    "de": "Aktionen",
+    "es": "Promociones",
+    "fr": "Promotions",
+    "it": "Promozioni",
+    "ja": "キャンペーン",
+    "pt": "Promoções",
+    "zh_hans": "活动",
+    "zh_hant": "活動"
+  },
+  "Spirit Market": {
+    "de": "Geistermarkt",
+    "es": "Mercado de Espíritus",
+    "fr": "Marché des esprits",
+    "it": "Mercato degli spiriti",
+    "ja": "スピリットマーケット",
+    "pt": "Mercado de Espíritos",
+    "zh_hans": "魂魄市场",
+    "zh_hant": "魂魄市場"
+  },
   "Review": {
     "de": "Prüfen",
     "es": "Revisión",

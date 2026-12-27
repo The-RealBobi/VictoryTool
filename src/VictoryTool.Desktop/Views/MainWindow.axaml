@@ -76,6 +76,10 @@
               </ListBox.ItemTemplate>
             </ListBox>
             <StackPanel Grid.Row="3" Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
+              <ComboBox x:Name="BatchAcquisitionComboBox" MinWidth="170"
+                        AutomationProperties.Name="{Binding WizardText.Acquisition}"
+                        ItemsSource="{Binding BatchAcquisitionChoices}"
+                        SelectedItem="{Binding SelectedBatchAcquisitionChoice}" />
               <CheckBox x:Name="GenerateAnimationsToggle"
                         Content="{Binding WizardText.GenerateAnimations}"
                         IsChecked="{Binding GenerateAnimationsEnabled}" />

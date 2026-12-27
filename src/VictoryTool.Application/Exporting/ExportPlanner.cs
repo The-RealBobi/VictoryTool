@@ -24,6 +24,7 @@ public enum AcquisitionMode
     Delivery,
     Constellation,
     Both,
+    SpiritMarket,
 }
 
 public sealed record AnimationGenerationSelection(bool Enabled, bool Chr, bool Event);
@@ -192,7 +193,8 @@ public sealed record ExportShopCharacterOperation(
     int Rarity,
     int SpecialVariant,
     bool IsFree = false,
-    int? SourceShopParameterId = null);
+    int? SourceShopParameterId = null,
+    int? RequiredShopId = null);
 
 public sealed record ExportCharacterDeliveryOperation(Guid BatchEntryId, string DeliveryTablePath, int VariantIndex = 0);
 
@@ -247,7 +249,7 @@ public sealed class ExportPlanner : IExportPlanner
     private const string ShopConfigPattern = "common/gamedata/shop/shop_config_*.cfg.bin";
     private const string PlayersUniverseConfigPattern =
         "common/gamedata/players_universe/players_universe_config_*.cfg.bin";
-    private const string DeliveryConfigPattern = "common/gamedata/post/delivery_config_*.cfg.bin";
+    private const string DeliveryConfigPattern = DeliveryConfigSource.RelativePattern;
     private const string DeliveryTextPattern = "common/text/*/post_text.cfg.bin";
     private const string CharacterBasePattern = "common/gamedata/character/chara_base_*.cfg.bin";
     private const string CharacterParameterPattern = "common/gamedata/character/chara_param_*.cfg.bin";
@@ -404,6 +406,7 @@ public sealed class ExportPlanner : IExportPlanner
             var deliveryOperations = new List<ExportCharacterDeliveryOperation>();
             var deliveryLocalizations = new List<ExportDeliveryLocalizationOperation>();
             var deliveryDiagnostics = new List<Diagnostic>();
+            var deliveryTable = acquisition == AcquisitionMode.Delivery ? DeliveryConfigSource.Resolve(profile) : null;
             var variantDiagnostics = new List<Diagnostic>();
             var characterModelOperations = new List<ExportCharacterModelOperation>();
             var characterBodyOperations = new List<ExportCharacterBodyOperation>();
@@ -419,8 +422,11 @@ public sealed class ExportPlanner : IExportPlanner
                 var uniformPath = models?.UniformModelPath;
                 var animationProfiles = manifest.Character.AnimationProfiles ?? [];
                 var customFaceMetadataPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var customHeadPath = models?.HeadModelPath?.Replace('\\', '/').TrimStart('/');
-                if (customHeadPath?.StartsWith("_face/99_CUSTOM/", StringComparison.OrdinalIgnoreCase) == true)
+                var headPath = NormalizeBodyModelPath(models?.HeadModelPath);
+                var customHeadPath = headPath?.StartsWith("_face/99_CUSTOM/", StringComparison.OrdinalIgnoreCase) == true
+                    ? headPath
+                    : null;
+                if (customHeadPath is not null)
                 {
                     var authoredMetadata = manifest.Resources
                         .Select(resource => resource.VirtualPath.Replace('\\', '/').TrimStart('/'))
@@ -438,34 +444,39 @@ public sealed class ExportPlanner : IExportPlanner
                         modelDiagnostics.AddRange(metadataResult.Diagnostics);
                     }
                 }
-                var animationProfile = animationProfiles.FirstOrDefault(profile =>
-                    string.Equals(
-                        NormalizeBodyModelPath(profile.ModelPath),
-                        NormalizeBodyModelPath(uniformPath),
-                        StringComparison.OrdinalIgnoreCase));
-                if (animationProfile is null
-                    && uniformPath?.StartsWith("_uniform/99_CUSTOM/", StringComparison.OrdinalIgnoreCase) == true)
+                var normalizedUniform = NormalizeBodyModelPath(uniformPath);
+                var hasCustomUniformModel = normalizedUniform?.StartsWith("_uniform/99_CUSTOM/", StringComparison.OrdinalIgnoreCase) == true;
+                var animationProfile = hasCustomUniformModel
+                    ? animationProfiles.FirstOrDefault(profile =>
+                        StringComparer.OrdinalIgnoreCase.Equals(NormalizeBodyModelPath(profile.ModelPath), normalizedUniform))
+                    : null;
+                if (animationProfile is null)
                 {
-                    foreach (var modelPath in new[]
-                             {
-                                 models?.BodyModelPath,
-                                 models?.HeadModelPath,
-                                 models?.ShoesModelPath,
-                             })
+                    var modelPaths = hasCustomUniformModel
+                        ? new[] { models?.BodyModelPath, customHeadPath, models?.ShoesModelPath }
+                        : new[] { customHeadPath };
+                    foreach (var modelPath in modelPaths)
                     {
-                        if (modelPath is null) continue;
+                        if (NormalizeBodyModelPath(modelPath) is not { } normalizedModel) continue;
                         animationProfile = animationProfiles.FirstOrDefault(profile =>
                             profile.AvatarRecipe is not null
-                            && string.Equals(
-                                NormalizeBodyModelPath(profile.ModelPath),
-                                NormalizeBodyModelPath(modelPath),
-                                StringComparison.OrdinalIgnoreCase));
+                            && StringComparer.OrdinalIgnoreCase.Equals(NormalizeBodyModelPath(profile.ModelPath), normalizedModel));
                         if (animationProfile is not null) break;
                     }
                 }
-                if (uniformPath?.StartsWith("_uniform/99_CUSTOM/", StringComparison.OrdinalIgnoreCase) == true
-                    && animationProfile is { SchemaVersion: >= 2, Joints.Count: > 0 }
-                    && (animationProfile.AvatarRecipe is not null || animationProfile.GeneratedPackages.Count > 0 || animationProfile.GeneratedBanks.Count > 0)
+                var hasAnimationData = animationProfile is { SchemaVersion: >= 2, Joints.Count: > 0 }
+                    && (animationProfile.AvatarRecipe is not null || animationProfile.GeneratedPackages.Count > 0 || animationProfile.GeneratedBanks.Count > 0);
+                if (!hasAnimationData && animationSelection?.Enabled == true
+                    && (hasCustomUniformModel || customHeadPath is not null))
+                {
+                    modelDiagnostics.Add(new Diagnostic(
+                        "animation.profile_missing",
+                        DiagnosticSeverity.Error,
+                        $"Character '{manifest.Character.SymbolicId}' has no usable animation profile.",
+                        "Attach the matching G4_Blender animation recipe and save the character package again, or turn off animation generation."));
+                }
+                var generatesAnimations = false;
+                if (hasAnimationData && animationProfile is not null
                     && (animationProfile.AvatarRecipe is null || animationSelection?.Enabled != false))
                 {
                     try
@@ -496,6 +507,7 @@ public sealed class ExportPlanner : IExportPlanner
                                     File.ReadAllBytes(Path.Combine(profile.RootPath, skeletonPath.Replace('/', Path.DirectorySeparatorChar))), skeletonId);
                                 selectedRecipe = selectedRecipe with { EventSkeleton = skeletonId };
                             }
+                            animationProfile = animationProfile with { AvatarRecipe = selectedRecipe };
                         }
                         var resolvedBanks = selectedRecipe is not null
                             ? AvatarAnimationResources.Select(profile.RootPath, selectedRecipe,
@@ -552,6 +564,7 @@ public sealed class ExportPlanner : IExportPlanner
                             throw new InvalidDataException("No generated G4_Blender banks match the character's resolved motion routes.");
                         animationRequests.Add(new AnimationGenerationRequest(
                             entry.Id, entry.PackagePath, profile.RootPath, "All", animationProfile, family, banks) { EventRecipe = eventRecipe });
+                        generatesAnimations = true;
                     }
                     catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
                     {
@@ -637,7 +650,8 @@ public sealed class ExportPlanner : IExportPlanner
                     entry.Id, "descriptionText", $"{symbolicId}.description"));
                 if (acquisition is AcquisitionMode.Delivery)
                 {
-                    if (TryCreateCharacterDeliveryOperation(profile, entry.Id, 0, out var deliveryOperation, out var deliveryDiagnostic))
+                    if (TryCreateCharacterDeliveryOperation(profile, deliveryTable, entry.Id, 0,
+                            out var deliveryOperation, out var deliveryDiagnostic))
                         deliveryOperations.Add(deliveryOperation!);
                     else
                         deliveryDiagnostics.Add(deliveryDiagnostic!);
@@ -655,6 +669,7 @@ public sealed class ExportPlanner : IExportPlanner
                             modelOperation,
                             customFaceMetadataPaths,
                             animationProfile,
+                            generatesAnimations,
                             out var bodyOperation,
                             out var bodyDiagnostic))
                     {
@@ -705,10 +720,10 @@ public sealed class ExportPlanner : IExportPlanner
                     modelDiagnostics.Add(shoesDiagnostic);
                 }
 
-                if (acquisition is AcquisitionMode.Shop or AcquisitionMode.Both)
+                if (acquisition is AcquisitionMode.Shop or AcquisitionMode.Both or AcquisitionMode.SpiritMarket)
                 {
                     if (TryCreateShopCharacterOperation(
-                            profile, entry, manifest.Character, out var shopOperation, out var shopDiagnostic))
+                            profile, entry, manifest.Character, acquisition, out var shopOperation, out var shopDiagnostic))
                     {
                         shopCharacterOperations.Add(shopOperation!);
                         requests.Add(new ExportIdRequest(
@@ -821,7 +836,14 @@ public sealed class ExportPlanner : IExportPlanner
             diagnostics.AddRange(shopCharacterDiagnostics);
             diagnostics.AddRange(deliveryDiagnostics);
             diagnostics.AddRange(variantDiagnostics);
-            var fileOperations = ResolveFileOperations(profile, plan.AffectedFiles, diagnostics);
+            var affectedFiles = plan.AffectedFiles;
+            if (acquisition == AcquisitionMode.Delivery)
+            {
+                var deliveryTablePath = deliveryOperations.FirstOrDefault()?.DeliveryTablePath;
+                affectedFiles = affectedFiles.Where(path => path != DeliveryConfigPattern)
+                    .Concat(deliveryTablePath is null ? [] : [deliveryTablePath]).ToArray();
+            }
+            var fileOperations = ResolveFileOperations(profile, affectedFiles, diagnostics);
             AddOutputDiagnostics(profile, plan.OutputPath, diagnostics);
             AddDependencyDiagnostics(
                 profile,
@@ -839,7 +861,7 @@ public sealed class ExportPlanner : IExportPlanner
                     localization.BatchEntryId == package.BatchEntryId)))
                 diagnostics.RemoveAll(diagnostic =>
                     diagnostic.Code == "cfgbin.localization_structural_writer_missing");
-            if (acquisition is AcquisitionMode.Shop or AcquisitionMode.Both
+            if (acquisition is AcquisitionMode.Shop or AcquisitionMode.Both or AcquisitionMode.SpiritMarket
                 && shopCharacterOperations.Count == packages.Count
                 && shopCharacterDiagnostics.Count == 0)
                 diagnostics.RemoveAll(diagnostic =>
@@ -1277,6 +1299,7 @@ public sealed class ExportPlanner : IExportPlanner
         ExportCharacterModelOperation modelOperation,
         IReadOnlySet<string> resolvedModelMetadataPaths,
         CharacterAnimationProfile? animationProfile,
+        bool generatesAnimations,
         out ExportCharacterBodyOperation? operation,
         out Diagnostic? diagnostic)
     {
@@ -1290,7 +1313,10 @@ public sealed class ExportPlanner : IExportPlanner
         var uniformPath = manifest.Character.Models?.UniformModelPath?.Replace('\\', '/').TrimStart('/');
         var isCustomUniform = uniformPath?.StartsWith("_uniform/99_CUSTOM/", StringComparison.OrdinalIgnoreCase) == true;
         var headPath = manifest.Character.Models?.HeadModelPath?.Replace('\\', '/').TrimStart('/');
-        var faceSkeletonPath = isCustomUniform && headPath?.StartsWith("_face/99_CUSTOM/", StringComparison.OrdinalIgnoreCase) == true
+        var animationTargetsHead = animationProfile is not null
+            && StringComparer.OrdinalIgnoreCase.Equals(NormalizeBodyModelPath(animationProfile.ModelPath), NormalizeBodyModelPath(headPath));
+        var faceSkeletonPath = (isCustomUniform || (generatesAnimations && animationTargetsHead))
+            && headPath?.StartsWith("_face/99_CUSTOM/", StringComparison.OrdinalIgnoreCase) == true
             ? Path.ChangeExtension(headPath, ".objbin")
             : null;
         var uniformSkeletonPath = isCustomUniform ? Path.ChangeExtension(uniformPath, ".objbin") : null;
@@ -1307,17 +1333,14 @@ public sealed class ExportPlanner : IExportPlanner
         var hasFaceObjectConfig = faceSkeletonPath is not null
             && authoredPaths.Contains($"common/chr/{faceSkeletonPath}")
             && authoredPaths.Contains($"common/chr/{Path.ChangeExtension(headPath, ".clobin")}");
-        var useFaceSkeleton = hasFaceG4sk && hasFaceObjectConfig
-            && animationProfile is not null
-            && string.Equals(NormalizeBodyModelPath(animationProfile.ModelPath),
-                NormalizeBodyModelPath(headPath), StringComparison.OrdinalIgnoreCase);
+        var useFaceSkeleton = hasFaceG4sk && hasFaceObjectConfig && animationTargetsHead;
         var useUniformSkeleton = hasUniformSkeleton && !useFaceSkeleton;
         var skeletonPath = useUniformSkeleton ? uniformSkeletonPath : faceSkeletonPath;
         var hasCustomSkeleton = useUniformSkeleton || (hasFaceG4sk && hasFaceObjectConfig);
         // Clearing the native body mesh must not discard a custom uniform skeleton.
         if (bodyPathWasExplicitlyCleared && !hasCustomSkeleton)
             return true;
-        if (isCustomUniform && !useUniformSkeleton && hasFaceG4sk && !hasFaceObjectConfig)
+        if (faceSkeletonPath is not null && !useUniformSkeleton && hasFaceG4sk && !hasFaceObjectConfig)
         {
             diagnostic = new Diagnostic(
                 "export.custom_skeleton_object_config_missing",
@@ -2038,6 +2061,7 @@ public sealed class ExportPlanner : IExportPlanner
 
     private static bool TryCreateCharacterDeliveryOperation(
         GameDumpProfile profile,
+        string? table,
         Guid batchEntryId,
         int variantIndex,
         out ExportCharacterDeliveryOperation? operation,
@@ -2045,18 +2069,17 @@ public sealed class ExportPlanner : IExportPlanner
     {
         operation = null;
         diagnostic = null;
-        var tables = ExpandDumpPattern(profile.RootPath, DeliveryConfigPattern).ToArray();
-        if (tables.Length != 1)
+        if (table is null)
         {
             diagnostic = new Diagnostic(
                 "export.delivery_table_ambiguous", DiagnosticSeverity.Error,
-                $"Expected one compatible delivery configuration table, found {tables.Length}.",
-                "Select a compatible dump with one delivery configuration table.");
+                "Could not identify the active Promotions configuration in the game dump.",
+                "Select a dump from the target game version with an unambiguous delivery configuration.");
             return false;
         }
         operation = new ExportCharacterDeliveryOperation(
             batchEntryId,
-            Path.GetRelativePath(profile.RootPath, tables[0]).Replace(Path.DirectorySeparatorChar, '/'),
+            Path.GetRelativePath(profile.RootPath, table).Replace(Path.DirectorySeparatorChar, '/'),
             variantIndex);
         return true;
     }
@@ -2171,12 +2194,17 @@ public sealed class ExportPlanner : IExportPlanner
         GameDumpProfile profile,
         BatchEntry entry,
         VictoryTool.Application.Characters.CharacterDraft character,
+        AcquisitionMode mode,
         out ExportShopCharacterOperation? operation,
         out Diagnostic? diagnostic)
     {
         operation = null;
         diagnostic = null;
-        var acquisition = entry.Acquisition;
+        var isSpiritMarket = mode == AcquisitionMode.SpiritMarket;
+        // A rarity-6 character offer in the verified Spirit Market, with a native price block.
+        var acquisition = isSpiritMarket
+            ? new BatchAcquisitionConfiguration(-815750524, 6, 0, IsFree: true, ShopSourceParameterId: 83105733)
+            : entry.Acquisition;
         if (acquisition?.ShopSourceItemId is not { } sourceItemId
             || acquisition.ShopRarity is not { } rarity
             || acquisition.ShopSpecialVariant is not { } specialVariant
@@ -2217,7 +2245,8 @@ public sealed class ExportPlanner : IExportPlanner
             rarity,
             specialVariant,
             acquisition.IsFree,
-            acquisition.ShopSourceParameterId);
+            acquisition.ShopSourceParameterId,
+            RequiredShopId: isSpiritMarket ? 1526934762 : null);
         return true;
     }
 
@@ -2472,6 +2501,7 @@ public sealed class ExportPlanner : IExportPlanner
         switch (acquisition)
         {
             case AcquisitionMode.Shop:
+            case AcquisitionMode.SpiritMarket:
                 files.Add(ShopConfigPattern);
                 break;
             case AcquisitionMode.Delivery:

@@ -70,6 +70,11 @@ public sealed record IdentityChoice(string Value, string Label)
 
 public sealed record PlayerCardSkillRow(int Slot, int SkillId, string Name, int UnlockLevel);
 public sealed record PlayerCardStatRow(CharacterStatKind Kind, string Name, int Value);
+public sealed record BatchAcquisitionChoice(AcquisitionMode Mode, string Label)
+{
+    public override string ToString() => Label;
+}
+
 public sealed record CharacterVariantChoice(CharacterVariantSummary Variant, string Label);
 
 public sealed class CharacterLocalizationEditorRow : ObservableObject
@@ -2596,9 +2601,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         get => _acquisitionMode;
         set
         {
-            if (SetProperty(ref _acquisitionMode, value))
-                InvalidateExportPlan();
+            if (!SetProperty(ref _acquisitionMode, value)) return;
+            OnPropertyChanged(nameof(SelectedBatchAcquisitionChoice));
+            InvalidateExportPlan();
         }
+    }
+
+    public IReadOnlyList<BatchAcquisitionChoice> BatchAcquisitionChoices =>
+    [
+        new(AcquisitionMode.Delivery, Workflow("Promotions")),
+        new(AcquisitionMode.SpiritMarket, Workflow("Spirit Market")),
+    ];
+
+    public BatchAcquisitionChoice? SelectedBatchAcquisitionChoice
+    {
+        get => BatchAcquisitionChoices.FirstOrDefault(choice => choice.Mode == AcquisitionMode);
+        set { if (value is not null) AcquisitionMode = value.Mode; }
     }
 
     public bool GenerateAnimationsEnabled
@@ -2798,6 +2816,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             Text = UiText.ForLocale(normalized);
             OnPropertyChanged(nameof(SelectedLanguageChoice));
             OnPropertyChanged(nameof(BothAnimationsLabel));
+            OnPropertyChanged(nameof(BatchAcquisitionChoices));
+            OnPropertyChanged(nameof(SelectedBatchAcquisitionChoice));
             OnPropertyChanged(nameof(LocaleEditorLanguageLabel));
             OnPropertyChanged(nameof(AnimationTypesLabel));
             NotifyRosterFilterChoicesChanged();
@@ -3215,7 +3235,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             GlobalLog.Info("batch_package_add_started");
-            AcquisitionMode = AcquisitionMode.Delivery;
             if (Project.ContainsPackagePath(PackageInput))
             {
                 SetWorkflowStatus("The character package is already in the batch.");

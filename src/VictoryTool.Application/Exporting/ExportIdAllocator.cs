@@ -210,21 +210,18 @@ public sealed class FileSystemCharacterIdInventoryService : ICharacterIdInventor
         GameDumpProfile profile,
         CancellationToken cancellationToken)
     {
-        var directory = Path.Combine(profile.GameDataPath, "post");
-        if (!Directory.Exists(directory)) return ([], []);
+        var path = DeliveryConfigSource.Resolve(profile);
+        if (path is null) return ([], []);
+
+        var document = RdbnpDocument.Read(await File.ReadAllBytesAsync(path, cancellationToken));
+        var info = document.Lists.FirstOrDefault(list => list.Name == "m_DeliveryInfoList")
+            ?? throw new InvalidDataException($"'{Path.GetFileName(path)}' has no delivery information list.");
         var ids = new HashSet<uint>();
         var flags = new HashSet<uint>();
-        foreach (var path in Directory.EnumerateFiles(directory, "delivery_config_*.cfg.bin", SearchOption.TopDirectoryOnly))
+        foreach (var row in info.Rows)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var document = RdbnpDocument.Read(await File.ReadAllBytesAsync(path, cancellationToken));
-            var info = document.Lists.FirstOrDefault(list => list.Name == "m_DeliveryInfoList");
-            if (info is null) continue;
-            foreach (var row in info.Rows)
-            {
-                ids.Add(row.GetUInt32("idCrc"));
-                flags.Add(row.GetUInt32("receivedFlag"));
-            }
+            ids.Add(row.GetUInt32("idCrc"));
+            flags.Add(row.GetUInt32("receivedFlag"));
         }
         return (ids.ToArray(), flags.ToArray());
     }

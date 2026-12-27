@@ -11,7 +11,8 @@ public sealed record ShopCharacterWriteRequest(
     int Rarity,
     int SpecialVariant,
     bool IsFree = false,
-    int? SourceShopParameterId = null);
+    int? SourceShopParameterId = null,
+    int? RequiredShopId = null);
 
 public interface IShopCharacterT2bWriter
 {
@@ -47,6 +48,12 @@ public sealed class ShopCharacterT2bWriter : IShopCharacterT2bWriter
             .LastOrDefault(entry => entry.Name is "SHOP_INFO_ITEM_LIST_BEG" or "SHOP_INFO_ITEM_LIST_END");
         if (listBegin?.Name != "SHOP_INFO_ITEM_LIST_BEG" || listBegin.Values.Count != 1)
             throw new InvalidDataException("The source shop item has no unambiguous owning item list.");
+        if (request.RequiredShopId is { } requiredShopId)
+        {
+            var owner = document.Entries.Take(listBegin.Index).LastOrDefault(entry => entry.Name == "SHOP_INFO");
+            if (owner?.Values.Count is not > 0 || GetInteger(owner.Values[0]) != requiredShopId)
+                throw new InvalidDataException("The source shop item does not belong to the requested shop.");
+        }
         var listEnd = document.Entries.Skip(source.Index + 1)
             .FirstOrDefault(entry => entry.Name == "SHOP_INFO_ITEM_LIST_END")
             ?? throw new InvalidDataException("The source shop item list has no closing marker.");

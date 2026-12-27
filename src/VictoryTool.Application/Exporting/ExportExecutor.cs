@@ -555,7 +555,8 @@ public sealed class ExportExecutor : IExportExecutor
                         operation.Rarity,
                         operation.SpecialVariant,
                         operation.IsFree,
-                        operation.SourceShopParameterId));
+                        operation.SourceShopParameterId,
+                        operation.RequiredShopId));
                 UpdateTable(shopPath, result);
             }
 
